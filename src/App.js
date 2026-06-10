@@ -436,8 +436,8 @@ function SlotBox({ value, spinning }) {
   const color = typeof value === "object" ? value.color : "#ff88ff";
   useEffect(() => { if (!spinning) { setFl(true); setTimeout(()=>setFl(false), 500); } }, [spinning, text]);
   return (
-    <div style={{border:`1px solid ${spinning?"#444":color+"99"}`,background:spinning?"rgba(0,0,0,0.25)":"rgba(0,0,0,0.4)",borderRadius:4,padding:"20px 16px",textAlign:"center",transition:"border-color 0.15s, background 0.3s",width:"100%"}}>
-      <div style={{fontSize:9,letterSpacing:3,color:"#999",marginBottom:10}}>FUNDING ERA</div>
+    <div style={{border:`1px solid ${spinning?"#444":color+"99"}`,background:spinning?"rgba(0,0,0,0.25)":"rgba(0,0,0,0.4)",borderRadius:4,padding:"20px 12px",textAlign:"center",transition:"border-color 0.15s, background 0.3s",width:"100%",maxWidth:"100%",boxSizing:"border-box",overflow:"hidden"}}>
+      <div style={{fontSize:9,letterSpacing:3,color:"#ccc",marginBottom:10}}>FUNDING ERA</div>
       <div style={{fontSize:15,fontWeight:700,minHeight:40,display:"flex",alignItems:"center",justifyContent:"center",
         color: fl ? "#ffffff" : color,
         textShadow: !fl ? `0 0 14px ${color}99` : "none",
@@ -454,35 +454,54 @@ function RiskBadge({ level }) {
 }
 
 function JourneyGraph({ snapshots, budget }) {
-  const W=300,H=130,PAD=44,RPAD=8,TPAD=20,BPAD=30;
+  const W=340,H=150,PAD=40,RPAD=6,TPAD=22,BPAD=28;
   const vals=snapshots.map(s=>s.value);
-  const minV=Math.min(...vals,0), maxV=Math.max(...vals,budget), range=maxV-minV||1;
+  const finalVal=snapshots[snapshots.length-1]?.value??budget;
+  const hitBillion=Math.max(...vals)>=1e9;
+  // Log scale: top is always $1B (or higher if exceeded), floor just below the lowest point
+  const posVals=vals.filter(v=>v>0);
+  const rawFloor=Math.min(...(posVals.length?posVals:[budget]), budget);
+  const floorV=Math.max(1000, rawFloor*0.5);
+  const topV=Math.max(1e9, Math.max(...vals)*1.1);
+  const lTop=Math.log10(topV), lFloor=Math.log10(floorV), lRange=lTop-lFloor||1;
   const toX=i=>PAD+(i/(snapshots.length-1||1))*(W-PAD-RPAD);
-  const toY=v=>TPAD+(1-(v-minV)/range)*(H-TPAD-BPAD);
+  const toY=v=>{
+    const cv=Math.max(v,floorV);
+    return TPAD+(1-(Math.log10(cv)-lFloor)/lRange)*(H-TPAD-BPAD);
+  };
   const pts=snapshots.map((s,i)=>({x:toX(i),y:toY(s.value),s}));
   const lineD=pts.map((p,i)=>`${i===0?"M":"L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const fillD=lineD+` L${pts[pts.length-1].x.toFixed(1)},${(H-BPAD).toFixed(1)} L${pts[0].x.toFixed(1)},${(H-BPAD).toFixed(1)} Z`;
-  const fc=pColor(snapshots[snapshots.length-1]?.value??0);
-  const totalPct=pctChange(budget,snapshots[snapshots.length-1]?.value??budget);
+  const fc=pColor(finalVal);
+  const totalPct=pctChange(budget,finalVal);
+  const yBillion=toY(1e9);
+  const pctToB=Math.min((Math.max(finalVal,0)/1e9)*100,100);
   return (
     <div>
-      <div style={{fontSize:9,color:"#aaa",letterSpacing:3,marginBottom:6}}>PORTFOLIO JOURNEY</div>
-      <div style={{fontSize:12,color:fc,fontWeight:700,marginBottom:8}}>{totalPct>=0?"+":""}{totalPct.toFixed(1)}% total return</div>
-      <svg width={W} height={H} style={{display:"block",width:"100%",height:"auto"}}>
-        <line x1={PAD} y1={toY(0).toFixed(1)} x2={W-RPAD} y2={toY(0).toFixed(1)} stroke="rgba(255,255,255,0.07)" strokeWidth="1" strokeDasharray="4,4"/>
-        <line x1={PAD} y1={toY(budget).toFixed(1)} x2={W-RPAD} y2={toY(budget).toFixed(1)} stroke="rgba(255,255,255,0.12)" strokeWidth="1" strokeDasharray="2,4"/>
+      <div style={{fontSize:9,color:"#ccc",letterSpacing:3,marginBottom:6}}>PORTFOLIO JOURNEY</div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",marginBottom:8}}>
+        <div style={{fontSize:12,color:fc,fontWeight:700}}>{totalPct>=0?"+":""}{totalPct.toFixed(1)}% total return</div>
+        <div style={{fontSize:10,fontWeight:700,color:hitBillion?"#ffd700":"#999"}}>
+          {hitBillion?"🏆 $1B REACHED":`${pctToB.toFixed(2)}% of the way to $1B`}
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{display:"block",width:"100%",height:"auto"}} preserveAspectRatio="xMidYMid meet">
+        {/* $1B target line — always visible, gold */}
+        <line x1={PAD} y1={yBillion.toFixed(1)} x2={W-RPAD} y2={yBillion.toFixed(1)} stroke={hitBillion?"#ffd700":"rgba(255,215,0,0.45)"} strokeWidth="1.2" strokeDasharray="5,4"/>
+        <text x={(PAD-3).toFixed(1)} y={(yBillion+3).toFixed(1)} textAnchor="end" fontSize="8" fontWeight="700" fill="#ffd700">$1B</text>
+        {/* starting budget line */}
+        <line x1={PAD} y1={toY(budget).toFixed(1)} x2={W-RPAD} y2={toY(budget).toFixed(1)} stroke="rgba(255,255,255,0.15)" strokeWidth="1" strokeDasharray="2,4"/>
+        <text x={(PAD-3).toFixed(1)} y={(toY(budget)+3).toFixed(1)} textAnchor="end" fontSize="7" fill="#999">{fmt(budget)}</text>
         <defs><linearGradient id="gfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={fc} stopOpacity="0.25"/><stop offset="100%" stopColor={fc} stopOpacity="0.02"/></linearGradient></defs>
         <path d={fillD} fill="url(#gfill)"/>
         <path d={lineD} fill="none" stroke={fc} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>
-        {pts.map((p,i)=>{const rPct=pctChange(budget,p.s.value);const c=pColor(p.s.value);return(
+        {pts.map((p,i)=>{const rPct=pctChange(budget,p.s.value);const c=pColor(p.s.value);const hit=p.s.value>=1e9;return(
           <g key={i}>
-            <circle cx={p.x.toFixed(1)} cy={p.y.toFixed(1)} r="4" fill={c} stroke="#060810" strokeWidth="1.5"/>
-            <text x={p.x.toFixed(1)} y={(H-BPAD+14).toFixed(1)} textAnchor="middle" fontSize="8" fill="#888">{p.s.label}</text>
-            <text x={p.x.toFixed(1)} y={(p.y-9).toFixed(1)} textAnchor="middle" fontSize="8" fill={c}>{rPct>=0?"+":""}{rPct.toFixed(0)}%</text>
+            <circle cx={p.x.toFixed(1)} cy={p.y.toFixed(1)} r={hit?"5":"4"} fill={hit?"#ffd700":c} stroke="#060810" strokeWidth="1.5"/>
+            <text x={p.x.toFixed(1)} y={(H-BPAD+13).toFixed(1)} textAnchor="middle" fontSize="8" fill="#aaa">{p.s.label}</text>
+            <text x={p.x.toFixed(1)} y={(p.y-8).toFixed(1)} textAnchor="middle" fontSize="8" fontWeight={hit?"700":"400"} fill={hit?"#ffd700":c}>{hit?"🏆":""}{rPct>=0?"+":""}{rPct.toFixed(0)}%</text>
           </g>
         );})}
-        <text x={(PAD-3).toFixed(1)} y={(toY(maxV)+4).toFixed(1)} textAnchor="end" fontSize="7" fill="#666">{fmt(maxV)}</text>
-        <text x={(PAD-3).toFixed(1)} y={(toY(minV)+4).toFixed(1)} textAnchor="end" fontSize="7" fill="#666">{fmt(minV)}</text>
       </svg>
     </div>
   );
@@ -686,7 +705,7 @@ export default function App() {
         <div style={{height:2,background:"rgba(255,255,255,0.07)",borderRadius:2,overflow:"hidden"}}>
           <div style={{height:"100%",width:`${Math.min(Math.max((trueVal/1e9)*100,0),100)}%`,background:`linear-gradient(90deg,${pc},${pc}cc)`,borderRadius:2,transition:"width 1s ease"}}/>
         </div>
-        <div style={{fontSize:9,color:"#555",marginTop:3,textAlign:"right"}}>{((Math.max(trueVal,0)/1e9)*100).toFixed(4)}% to $1B</div>
+        <div style={{fontSize:9,color:"#aaa",marginTop:3,textAlign:"right"}}>{((Math.max(trueVal,0)/1e9)*100).toFixed(4)}% to $1B</div>
       </div>
       <div style={{display:"flex",justifyContent:"center",gap:8,marginTop:12}}>
         {[0,1,2,3,4].map(i => <div key={i} style={{width:7,height:7,borderRadius:"50%",background:i<round?"#00ff64":i===round?"#fff":"#1e1e1e",border:`1px solid ${i<=round?"#00ff64":"#333"}`}}/>)}
@@ -726,7 +745,7 @@ export default function App() {
         </div>
         <div style={{...S.card("rgba(255,140,0,0.12)"),marginBottom:16}}>
           <div style={{fontSize:9,color:"#ffaa44",letterSpacing:3,marginBottom:8}}>⚠ RULES</div>
-          <div style={{fontSize:11,color:"#bbb",lineHeight:2.0}}>
+          <div style={{fontSize:11,color:"#ddd",lineHeight:2.0}}>
             · Spin a funding era — companies shown are real startups from that period<br/>
             · Go LONG to bet on growth, or SHORT to bet on failure<br/>
             · You only get 1 short per game — use it wisely<br/>
@@ -765,7 +784,7 @@ export default function App() {
             <div style={{fontSize:11,color:"#bbb",lineHeight:1.7}}>{d.desc}</div>
           </button>
         ))}
-        <button onClick={() => setScreen("intro")} style={{background:"transparent",border:"none",color:"#555",fontFamily:"inherit",fontSize:10,cursor:"pointer",letterSpacing:2}}>← BACK</button>
+        <button onClick={() => setScreen("intro")} style={{background:"transparent",border:"none",color:"#aaa",fontFamily:"inherit",fontSize:11,cursor:"pointer",letterSpacing:2}}>← BACK</button>
         <Copyright/>
       </div>
     </div>
@@ -798,7 +817,7 @@ export default function App() {
             <div style={{fontSize:11,color:"#bbb",lineHeight:1.7}}>{d.desc}</div>
           </button>
         ))}
-        <button onClick={() => setScreen("diffSelect")} style={{background:"transparent",border:"none",color:"#555",fontFamily:"inherit",fontSize:10,cursor:"pointer",letterSpacing:2}}>← BACK</button>
+        <button onClick={() => setScreen("diffSelect")} style={{background:"transparent",border:"none",color:"#aaa",fontFamily:"inherit",fontSize:11,cursor:"pointer",letterSpacing:2}}>← BACK</button>
         <Copyright/>
       </div>
     </div>
@@ -813,7 +832,7 @@ export default function App() {
         {/* ══ SPIN ══ */}
         {phase==="spin" && !showReveal && sOpts.length === 0 && (
           <div style={{textAlign:"center"}}>
-            <div style={{fontSize:10,color:"#888",letterSpacing:3,marginBottom:16}}>SPIN TO SEE WHICH ERA YOU'RE INVESTING IN</div>
+            <div style={{fontSize:11,color:"#ccc",letterSpacing:3,marginBottom:16}}>SPIN TO SEE WHICH ERA YOU'RE INVESTING IN</div>
             <div style={{marginBottom:20}}>
               <SlotBox value={dEra} spinning={sSpin}/>
             </div>
@@ -877,7 +896,7 @@ export default function App() {
               </div>
             )}
 
-            <div style={{fontSize:9,color:"#777",letterSpacing:3,marginBottom:10}}>
+            <div style={{fontSize:10,color:"#bbb",letterSpacing:3,marginBottom:10}}>
               {sOpts.length} DEALS FROM THIS ERA — PICK ONE TO {isShort?"SHORT":"BACK"}
             </div>
 
@@ -1040,14 +1059,25 @@ export default function App() {
                       <div style={{fontWeight:700,fontSize:11,color:"#ddd"}}>
                         {e.isShort && <span style={{color:"#ff4444",marginRight:5,fontSize:9}}>SHORT</span>}
                         {e.startup.name}
-                        <span style={{color:"#444",marginLeft:6,fontSize:9}}>{e.eraName}</span>
+                        <span style={{color:"#999",marginLeft:6,fontSize:9}}>{e.eraName}</span>
                       </div>
-                      <div style={{color:"#666",fontSize:9}}>{fmt(e.cost)} · {e.multiplier.toFixed(2)}x</div>
+                      <div style={{color:"#aaa",fontSize:9}}>{fmt(e.cost)} · {e.multiplier.toFixed(2)}x</div>
                     </div>
                     <div style={{fontWeight:700,fontSize:11,color:e.pnl>=0?"#00ff64":"#ff4444"}}>{e.pnl>=0?"+":""}{fmt(e.pnl)}</div>
                   </div>
                 ))}
               </div>
+
+              <button onClick={() => {
+                const msg = `I just finished with ${fmt(trueVal)} as a ${tier.label} on ${(difficulty||"medium").toUpperCase()} mode in ROAD TO A BILLION 🚀 Think you can hit $1B? Play: https://road-to-a-billion.vercel.app`;
+                if (navigator.share) {
+                  navigator.share({ text: msg }).catch(()=>{});
+                } else {
+                  navigator.clipboard.writeText(msg).then(() => alert("Result copied! Paste it anywhere 🔥")).catch(()=>{});
+                }
+              }} style={{width:"100%",background:"rgba(0,200,255,0.1)",border:"1px solid rgba(0,200,255,0.4)",color:"#00c8ff",fontFamily:"inherit",fontSize:11,fontWeight:700,letterSpacing:2,padding:"13px",cursor:"pointer",borderRadius:2,marginBottom:10}}>
+                📤 SHARE YOUR RESULT
+              </button>
 
               <div style={{display:"flex",gap:10}}>
                 <button onClick={() => startGame(difficulty, blind)} style={{...S.btn(true),flex:1}}>PLAY AGAIN</button>
@@ -1060,4 +1090,6 @@ export default function App() {
       </div>
     </div>
   );
-}
+
+
+
